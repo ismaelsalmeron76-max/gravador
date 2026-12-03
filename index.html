@@ -53,6 +53,12 @@ button:focus-visible,label:focus-within{outline:3px solid #fff;outline-offset:3p
       <button class="big" id="go">Gravar</button>
       <p class="status" id="msg">Clique, escolha <b>Tela inteira</b> e ligue <b>Compartilhar áudio do sistema</b>.</p>
     </div>
+    <div id="ready" class="hide">
+      <p class="status" id="readyInfo" style="margin:0 0 14px"></p>
+      <button class="big" id="begin" style="background:#22a861;box-shadow:0 0 0 10px rgba(34,168,97,.18)">Iniciar</button>
+      <p class="status">A gravação só começa quando você clicar em <b>Iniciar</b>.</p>
+      <div class="row"><button class="btn alt" id="again">Escolher a tela de novo</button><button class="btn stop" id="cancel">Cancelar</button></div>
+    </div>
     <div id="rec" class="hide">
       <div class="status"><span class="dot"></span><span id="state">Gravando</span></div>
       <div class="timer" id="time">00:00</div>
@@ -188,18 +194,20 @@ function cleanup() {
   try { actx?.close(); } catch (e) {}
 }
 
-async function start() {
+let prep = null;
+function showOnly(id) { ['idle', 'ready', 'rec'].forEach(k => $(k).classList.toggle('hide', k !== id)); }
+
+async function prepare() {
   if (!navigator.mediaDevices?.getDisplayMedia || !window.MediaRecorder) { say('msg', 'Este navegador não grava a tela. Use o Google Chrome.', 'err'); return; }
-  $('go').disabled = true;
-  say('msg', 'Escolha Tela inteira, ligue "Compartilhar áudio do sistema" e clique em Compartilhar.');
+  $('go').disabled = true; $('again').disabled = true;
+  if (prep) { cleanup(); prep = null; }
+  say('msg', 'Na janela do Chrome: clique em Tela inteira, ligue "Compartilhar áudio do sistema" e clique em Compartilhar.');
   try {
     try {
-      const dispP = navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30, displaySurface: 'monitor' }, audio: { echoCancellation: false, noiseSuppression: false }, systemAudio: 'include', selfBrowserSurface: 'exclude' });
-      openMini();
-      display = await dispP;
+      display = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30, displaySurface: 'monitor' }, audio: { echoCancellation: false, noiseSuppression: false }, systemAudio: 'include', selfBrowserSurface: 'exclude' });
     } catch (e) {
-      closeMini();
-      say('msg', e.name === 'NotAllowedError' ? 'Gravação cancelada. Clique em Gravar para tentar de novo.' : 'O Chrome não abriu a escolha de tela (' + e.name + ': ' + e.message + ').', e.name === 'NotAllowedError' ? '' : 'err');
+      showOnly('idle');
+      say('msg', e.name === 'NotAllowedError' ? 'Cancelado. Clique em Gravar para tentar de novo.' : 'O Chrome não abriu a escolha de tela (' + e.name + ': ' + e.message + ').', e.name === 'NotAllowedError' ? '' : 'err');
       return;
     }
     mic = null;
@@ -218,41 +226,62 @@ async function start() {
     const sysA = display.getAudioTracks(), micA = mic ? mic.getAudioTracks() : [];
     if (sysA.length) actx.createMediaStreamSource(new MediaStream([sysA[0]])).connect(dest);
     if (micA.length) actx.createMediaStreamSource(new MediaStream([micA[0]])).connect(dest);
-    const hasAudio = sysA.length + micA.length > 0;
     const vid = display.getVideoTracks();
-    const vTypes = ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm', 'video/mp4'];
-    const tries = [];
-    if (hasAudio) tries.push(['tela + áudio', [...vid, dest.stream.getAudioTracks()[0]]]);
-    if (sysA.length) tries.push(['tela + som do computador', [...vid, sysA[0]]]);
-    if (micA.length) tries.push(['tela + microfone', [...vid, micA[0]]]);
-    tries.push(['só a tela, sem áudio', [...vid]]);
-    chunksV = []; chunksA = []; recA = null; recV = null; recErrors = []; let mode = '';
-    for (const [label, tr] of tries) {
-      try { recV = makeRec(new MediaStream(tr), vTypes, 2500000); mode = label; break; } catch (e) {}
-    }
-    if (!recV) throw new Error('o Chrome recusou a gravação. Detalhes: ' + recErrors.slice(0, 4).join(' | '));
-    recV.ondataavailable = e => e.data.size && chunksV.push(e.data);
-    if (hasAudio && ($('oTxt').checked || $('oAud').checked)) {
-      const aTries = [dest.stream.getAudioTracks()[0], sysA[0], micA[0]].filter(Boolean);
-      for (const tr of aTries) {
-        try { recA = makeRec(new MediaStream([tr]), ['audio/webm;codecs=opus', 'audio/webm']); recA.ondataavailable = e => e.data.size && chunksA.push(e.data); break; } catch (e) {}
-      }
-    }
-    vid[0].addEventListener('ended', () => running && stop());
-    running = true; paused = false; elapsed = 0; lastTick = Date.now(); startedAt = new Date();
-    timerId = setInterval(tick, 250); tick();
-    $('idle').classList.add('hide'); $('rec').classList.remove('hide'); $('stage').classList.remove('paused');
-    $('state').textContent = 'Gravando · ' + mode;
-    say('recMsg', sysA.length ? '' : 'Atenção: SEM som do computador (a chave "Compartilhar áudio do sistema" ficou desligada).', sysA.length ? '' : 'warn');
-    $('pause').textContent = 'Pausar';
-    updateMini();
-    setTimeout(() => { if (running && !pip && window.documentPictureInPicture) $('miniBtn').classList.remove('hide'); }, 1500);
+    const surface = vid[0].getSettings().displaySurface || '';
+    prep = { dest, sysA, micA, vid };
+    vid[0].addEventListener('ended', () => { if (running) stop(); else if (prep) cancelPrep('O compartilhamento foi encerrado.'); });
+    const notes = [];
+    notes.push(surface === 'monitor' ? '✔ Tela inteira' : '⚠ Você escolheu ' + (surface === 'window' ? 'uma janela' : 'uma aba') + ': só ela será gravada');
+    notes.push(sysA.length ? '✔ Som do computador' : '⚠ SEM som do computador (a chave "Compartilhar áudio do sistema" ficou desligada)');
+    notes.push(micA.length ? '✔ Microfone' : ($('oMic').checked ? '⚠ Sem microfone (não foi liberado)' : 'Microfone desligado nas opções'));
+    $('readyInfo').innerHTML = '';
+    notes.forEach(t => { const d = document.createElement('div'); d.textContent = t; d.className = t.startsWith('⚠') ? 'warn' : ''; $('readyInfo').appendChild(d); });
+    showOnly('ready');
+    say('msg', 'Clique em Gravar, escolha Tela inteira e ligue "Compartilhar áudio do sistema".');
   } catch (e) {
-    running = false; cleanup(); closeMini();
-    say('msg', 'Não consegui iniciar: ' + (e.message || e) + '. Mande um print desta tela para o Claude.', 'err');
+    cleanup(); prep = null; showOnly('idle');
+    say('msg', 'Não consegui preparar: ' + (e.message || e) + '. Mande um print desta tela para o Claude.', 'err');
   } finally {
-    $('go').disabled = false;
+    $('go').disabled = false; $('again').disabled = false;
   }
+}
+
+function cancelPrep(text) {
+  cleanup(); prep = null; showOnly('idle');
+  say('msg', text || 'Cancelado. Clique em Gravar quando quiser.');
+}
+
+function begin() {
+  if (!prep) return;
+  openMini();
+  const { dest, sysA, micA, vid } = prep;
+  const hasAudio = sysA.length + micA.length > 0;
+  const vTypes = ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm', 'video/mp4'];
+  const tries = [];
+  if (hasAudio) tries.push(['tela + áudio', [...vid, dest.stream.getAudioTracks()[0]]]);
+  if (sysA.length) tries.push(['tela + som do computador', [...vid, sysA[0]]]);
+  if (micA.length) tries.push(['tela + microfone', [...vid, micA[0]]]);
+  tries.push(['só a tela, sem áudio', [...vid]]);
+  chunksV = []; chunksA = []; recA = null; recV = null; recErrors = []; let mode = '';
+  for (const [label, tr] of tries) {
+    try { recV = makeRec(new MediaStream(tr), vTypes, 2500000); mode = label; break; } catch (e) {}
+  }
+  if (!recV) { closeMini(); cancelPrep(); say('msg', 'O Chrome recusou a gravação. Detalhes: ' + recErrors.slice(0, 4).join(' | ') + '. Mande um print para o Claude.', 'err'); return; }
+  recV.ondataavailable = e => e.data.size && chunksV.push(e.data);
+  if (hasAudio && ($('oTxt').checked || $('oAud').checked)) {
+    for (const tr of [dest.stream.getAudioTracks()[0], sysA[0], micA[0]].filter(Boolean)) {
+      try { recA = makeRec(new MediaStream([tr]), ['audio/webm;codecs=opus', 'audio/webm']); recA.ondataavailable = e => e.data.size && chunksA.push(e.data); break; } catch (e) {}
+    }
+  }
+  prep = null;
+  running = true; paused = false; elapsed = 0; lastTick = Date.now(); startedAt = new Date();
+  timerId = setInterval(tick, 250); tick();
+  showOnly('rec'); $('stage').classList.remove('paused');
+  $('state').textContent = 'Gravando · ' + mode;
+  say('recMsg', sysA.length ? '' : 'Atenção: SEM som do computador.', sysA.length ? '' : 'warn');
+  $('pause').textContent = 'Pausar';
+  updateMini();
+  setTimeout(() => { if (running && !pip && window.documentPictureInPicture) $('miniBtn').classList.remove('hide'); }, 1500);
 }
 
 function togglePause() {
@@ -269,7 +298,7 @@ async function stop() {
   running = false; clearInterval(timerId); tick(); closeMini(); document.title = 'Gravador de Tela';
   await Promise.all([waitStop(recV), waitStop(recA)]);
   cleanup();
-  $('rec').classList.add('hide'); $('idle').classList.remove('hide');
+  showOnly('idle');
   const dur = elapsed, base = 'Gravacao_' + stamp(startedAt);
   const vExt = (recV.mimeType || '').includes('mp4') ? 'mp4' : 'webm';
   let vBlob = new Blob(chunksV, { type: recV.mimeType || 'video/webm' });
@@ -391,8 +420,11 @@ $('install').addEventListener('click', async () => {
   try { await deferredInstall.userChoice; } catch (e) {}
   deferredInstall = null; $('install').classList.add('hide');
 });
-window.addEventListener('beforeunload', e => { if (running || pending) { e.preventDefault(); e.returnValue = ''; } });
-$('go').addEventListener('click', start);
+window.addEventListener('beforeunload', e => { if (running || pending || prep) { e.preventDefault(); e.returnValue = ''; } });
+$('go').addEventListener('click', prepare);
+$('begin').addEventListener('click', begin);
+$('again').addEventListener('click', prepare);
+$('cancel').addEventListener('click', () => cancelPrep());
 $('pause').addEventListener('click', togglePause);
 $('stop').addEventListener('click', stop);
 $('miniBtn').addEventListener('click', async () => { await openMini(); updateMini(); });
