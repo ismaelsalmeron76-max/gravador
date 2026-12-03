@@ -61,7 +61,7 @@ self.onmessage = async (e) => {
       const segs = text && !JUNK.test(text) ? [{ t: a / SR, text }] : [];
       self.postMessage({ type: 'chunk', i, n, segs });
     }
-    self.postMessage({ type: 'done' });
+    self.postMessage({ type: 'done', parts: parts.length });
   } catch (err) {
     self.postMessage({ type: 'error', message: String((err && err.message) || err) });
   }
