@@ -5,7 +5,7 @@ env.allowLocalModels = false;
 const MODELS = ['onnx-community/whisper-base', 'Xenova/whisper-base'];
 const SR = 16000;
 // Frases que o Whisper costuma "inventar" em trechos sem fala.
-const JUNK = /(legendas? pela comunidade|amara\.org|obrigad[oa] por assistir|inscreva-se no canal|^\W*$)/i;
+const JUNK = /(legendas? pela comunidade|amara\.org|obrigad[oa] por assistir|inscreva-se no canal|^\W*$|^\W*\w{0,2}\W*$)/i;
 let asr = null;
 
 async function load() {

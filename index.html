@@ -353,7 +353,7 @@ async function toMono16k(blob) {
 }
 function runWhisper(audio, onProgress) {
   return new Promise((resolve) => {
-    if (!worker) worker = new Worker('whisper-worker.js?v=4', { type: 'module' });
+    if (!worker) worker = new Worker('whisper-worker.js?v=5', { type: 'module' });
     const segs = [];
     worker.onmessage = e => {
       const m = e.data;
