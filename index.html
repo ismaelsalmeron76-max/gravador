@@ -154,7 +154,7 @@ async function openMini() {
     st.textContent = MINI_CSS; d.head.appendChild(st); d.title = 'Gravador'; d.body.className = 'wait';
     d.body.innerHTML = '<div class="top"><span class="dot"></span><span class="t" id="mt">00:00</span></div><div class="s" id="ms">Escolha a tela na janela do Chrome…</div><div class="r"><button class="pa" id="mp" disabled>Pausar</button><button class="st" id="mx" disabled>Parar e salvar</button></div>';
     d.getElementById('mp').addEventListener('click', togglePause);
-    d.getElementById('mx').addEventListener('click', stop);
+    d.getElementById('mx').addEventListener('click', () => stop('botão Parar da janelinha'));
     pip.addEventListener('pagehide', () => { pip = null; if (running) $('miniBtn').classList.remove('hide'); });
     $('miniBtn').classList.add('hide');
     updateMini();
@@ -280,7 +280,7 @@ async function prepare() {
     const vs = vid[0].getSettings(), surface = vs.displaySurface || '';
     fillMics(); startMeter(micA[0] || sysA[0]);
     prep = { dest, sysA, micA, vid };
-    vid[0].addEventListener('ended', () => { if (running) stop(); else if (prep) cancelPrep('O compartilhamento foi encerrado.'); });
+    vid[0].addEventListener('ended', () => { if (running) stop('o Chrome encerrou o compartilhamento da tela (botão "Parar de compartilhar" ou tela desligada)'); else if (prep) cancelPrep('O compartilhamento foi encerrado.'); });
     const notes = [];
     notes.push(surface === 'monitor' ? '✔ Tela inteira (' + (vs.width || '?') + '×' + (vs.height || '?') + '): tudo o que aparecer na tela será gravado' : '⚠ Você escolheu ' + (surface === 'window' ? 'uma JANELA' : 'uma ABA') + ': as outras janelas NÃO vão aparecer. Clique em "Escolher a tela de novo" e use a aba "Tela inteira".');
     notes.push(sysA.length ? '✔ Som do computador' : '⚠ SEM som do computador (a chave "Compartilhar áudio do sistema" ficou desligada)');
@@ -350,8 +350,10 @@ function togglePause() {
 }
 function waitStop(r) { return new Promise(res => { if (!r || r.state === 'inactive') return res(); r.addEventListener('stop', res, { once: true }); r.stop(); }); }
 
-async function stop() {
+let stopReason = '';
+async function stop(reason) {
   if (!running) return;
+  stopReason = typeof reason === 'string' ? reason : 'desconhecido';
   running = false; clearInterval(timerId); tick(); closeMini(); document.title = 'Gravador de Tela';
   await Promise.all([waitStop(recV), waitStop(recA)]);
   cleanup();
@@ -365,7 +367,7 @@ async function stop() {
     aBlob = new Blob(chunksA, { type: recA.mimeType || 'audio/webm' });
     try { aBlob = await ysFixWebmDuration(aBlob, dur, { logger: false }); } catch (e) {}
   }
-  const job = { base, dur, vBlob, vExt, aBlob, saved: false, when: startedAt };
+  const job = { base, dur, vBlob, vExt, aBlob, saved: false, when: startedAt, reason: stopReason };
   if ($('oTxt').checked && aBlob) {
     pending = job;
     say('msg', 'Gravação terminada. Transcrevendo para dar o nome pelo assunto…');
@@ -384,7 +386,7 @@ function finishJob(job, result) {
   const vName = typeof job.saved === 'string' ? job.saved : name;
   if ($('oAud').checked && job.aBlob) { setTimeout(() => save(job.aBlob, vName + '_audio.webm'), 500); files.push(vName + '_audio.webm'); }
   if (result) {
-    const txt = 'Gravação: ' + vName + '\nData: ' + job.when.toLocaleString('pt-BR') + '\nDuração: ' + clock(job.dur) +
+    const txt = 'Gravação: ' + vName + '\nData: ' + job.when.toLocaleString('pt-BR') + '\nDuração: ' + clock(job.dur) + '\nComo terminou: ' + (job.reason || '—') +
       '\nAssunto (palavras mais faladas): ' + (kw.join(', ') || '—') +
       '\nTrechos com fala encontrados: ' + (result.parts ?? '—') + '\n\n--- Transcrição (minha voz e o som do computador) ---\n' +
       (result.segs.length ? result.segs.map(s => '[' + clock(s.t * 1000) + '] ' + s.text).join('\n') : '(nenhuma fala reconhecida)') +
@@ -484,7 +486,7 @@ $('winOkBox').addEventListener('change', () => { $('begin').disabled = !$('winOk
 $('again').addEventListener('click', prepare);
 $('cancel').addEventListener('click', () => cancelPrep());
 $('pause').addEventListener('click', togglePause);
-$('stop').addEventListener('click', stop);
+$('stop').addEventListener('click', () => stop('botão Terminar e salvar do app'));
 $('miniBtn').addEventListener('click', async () => { await openMini(); updateMini(); });
 }
 </script>
