@@ -36,6 +36,7 @@ button:focus-visible,label:focus-within{outline:3px solid #fff;outline-offset:3p
 .err{color:#ffb3ba}.warn{color:#ffd27a}
 .bar{height:10px;background:#0b1622;border-radius:6px;overflow:hidden;margin:10px 0 6px}
 .bar i{display:block;height:100%;width:0;background:var(--green);transition:width .3s}
+.meter{max-width:340px;margin:0 auto 14px;text-align:left;font-size:13px;color:var(--mute)}.meter .bar{margin:4px 0 0}.meter .lvl{background:var(--green);transition:width .08s}
 .item{background:#122234;border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-top:8px;font-size:14px;overflow-wrap:anywhere}
 .item b{display:block;font-size:15px}
 .file{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -54,7 +55,8 @@ button:focus-visible,label:focus-within{outline:3px solid #fff;outline-offset:3p
       <p class="status" id="msg">Clique, escolha <b>Tela inteira</b> e ligue <b>Compartilhar áudio do sistema</b>.</p>
     </div>
     <div id="ready" class="hide">
-      <p class="status" id="readyInfo" style="margin:0 0 14px"></p>
+      <p class="status" id="readyInfo" style="margin:0 0 10px"></p>
+      <div class="meter"><span>Microfone: fale algo e veja a barra mexer</span><div class="bar"><i class="lvl"></i></div></div>
       <label id="winOk" class="hide" style="display:flex;gap:10px;justify-content:center;align-items:center;margin:0 0 14px;color:#ffd27a;cursor:pointer"><input type="checkbox" id="winOkBox" style="width:20px;height:20px"> Quero gravar só esta janela mesmo</label>
       <button class="big" id="begin" style="background:#22a861;box-shadow:0 0 0 10px rgba(34,168,97,.18)">Iniciar</button>
       <p class="status">A gravação só começa quando você clicar em <b>Iniciar</b>.</p>
@@ -68,6 +70,7 @@ button:focus-visible,label:focus-within{outline:3px solid #fff;outline-offset:3p
         <button class="btn stop" id="stop">Terminar e salvar</button>
       </div>
       <button class="btn alt hide" id="miniBtn" style="margin-top:14px">Abrir controles flutuantes</button>
+      <div class="meter"><span>Nível do microfone</span><div class="bar"><i class="lvl"></i></div></div>
       <p class="status" id="recMsg"></p>
     </div>
   </section>
@@ -83,6 +86,7 @@ button:focus-visible,label:focus-within{outline:3px solid #fff;outline-offset:3p
 
   <section class="card opts">
     <label><input type="checkbox" id="oMic" checked> Gravar também o meu microfone</label>
+    <div style="display:flex;gap:10px;align-items:center;padding:4px 0 8px 32px;flex-wrap:wrap"><span style="font-size:14px;color:var(--mute)">Qual microfone:</span><select id="micSel" style="font-size:14px;padding:6px;border-radius:8px;max-width:100%"><option value="">Padrão do Windows</option></select></div>
     <label><input type="checkbox" id="oTxt" checked> Transcrever tudo (minha voz e o som do computador) e dar nome pelo assunto</label>
     <label><input type="checkbox" id="oAud"> Salvar também um arquivo só de áudio</label>
     <p class="hint">Durante a gravação abre uma janelinha flutuante com o tempo e os botões Pausar e Parar. A transcrição é feita aqui mesmo, no seu computador, de graça (Whisper). Na primeira vez ele baixa o transcritor (~80 MB); depois fica guardado.</p>
@@ -193,8 +197,46 @@ function makeRec(stream, types, bits) {
 function cleanup() {
   [display, mic].forEach(s => s?.getTracks().forEach(t => t.stop()));
   try { actx?.close(); } catch (e) {}
-  actx = null;
+  actx = null; stopMeter();
 }
+
+function micConstraints() {
+  // Sem cancelamento de eco e sem supressão de ruído: eles cortavam trechos da fala. O ganho automático fica ligado.
+  const c = { echoCancellation: false, noiseSuppression: false, autoGainControl: true };
+  const id = $('micSel').value; if (id) c.deviceId = { exact: id };
+  return c;
+}
+async function fillMics() {
+  try {
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications');
+    const sel = $('micSel'), cur = sel.value || localStorage.getItem('gravadorMic') || '';
+    sel.innerHTML = '<option value="">Padrão do Windows</option>';
+    devs.forEach(d => { const o = document.createElement('option'); o.value = d.deviceId; o.textContent = d.label || 'Microfone'; sel.appendChild(o); });
+    if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
+  } catch (e) {}
+}
+let meterCtx = null, meterRaf = 0;
+function startMeter(track) {
+  stopMeter();
+  if (!track) return;
+  try {
+    meterCtx = new AudioContext();
+    meterCtx.resume().catch(() => {});
+    const an = meterCtx.createAnalyser(); an.fftSize = 1024;
+    meterCtx.createMediaStreamSource(new MediaStream([track])).connect(an);
+    const buf = new Float32Array(an.fftSize);
+    const loop = () => {
+      an.getFloatTimeDomainData(buf); let s = 0; for (const v of buf) s += v * v;
+      const db = 20 * Math.log10(Math.sqrt(s / buf.length) + 1e-9), pct = Math.max(0, Math.min(100, (db + 60) * 2));
+      document.querySelectorAll('.lvl').forEach(el => { el.style.width = pct + '%'; });
+      meterRaf = requestAnimationFrame(loop);
+    };
+    loop();
+  } catch (e) {}
+}
+function stopMeter() { cancelAnimationFrame(meterRaf); try { meterCtx?.close(); } catch (e) {} meterCtx = null; document.querySelectorAll('.lvl').forEach(el => { el.style.width = '0'; }); }
+$('micSel').addEventListener('change', () => { try { localStorage.setItem('gravadorMic', $('micSel').value); } catch (e) {} });
+if (navigator.mediaDevices?.enumerateDevices) fillMics();
 
 let prep = null;
 function showOnly(id) { ['idle', 'ready', 'rec'].forEach(k => $(k).classList.toggle('hide', k !== id)); }
@@ -217,7 +259,7 @@ async function prepare() {
       say('msg', 'Se o Chrome perguntar, clique em "Permitir" para o microfone.');
       try {
         mic = await Promise.race([
-          navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }),
+          navigator.mediaDevices.getUserMedia({ audio: micConstraints() }),
           new Promise((_, rej) => setTimeout(() => rej(new Error('tempo esgotado')), 20000))
         ]);
       } catch (e) { mic = null; }
@@ -235,13 +277,14 @@ async function prepare() {
       try { await actx.resume(); } catch (e) {}
     }
     const vid = display.getVideoTracks();
-    const surface = vid[0].getSettings().displaySurface || '';
+    const vs = vid[0].getSettings(), surface = vs.displaySurface || '';
+    fillMics(); startMeter(micA[0] || sysA[0]);
     prep = { dest, sysA, micA, vid };
     vid[0].addEventListener('ended', () => { if (running) stop(); else if (prep) cancelPrep('O compartilhamento foi encerrado.'); });
     const notes = [];
-    notes.push(surface === 'monitor' ? '✔ Tela inteira: tudo o que aparecer na tela será gravado' : '⚠ Você escolheu ' + (surface === 'window' ? 'uma JANELA' : 'uma ABA') + ': as outras janelas NÃO vão aparecer. Clique em "Escolher a tela de novo" e use a aba "Tela inteira".');
+    notes.push(surface === 'monitor' ? '✔ Tela inteira (' + (vs.width || '?') + '×' + (vs.height || '?') + '): tudo o que aparecer na tela será gravado' : '⚠ Você escolheu ' + (surface === 'window' ? 'uma JANELA' : 'uma ABA') + ': as outras janelas NÃO vão aparecer. Clique em "Escolher a tela de novo" e use a aba "Tela inteira".');
     notes.push(sysA.length ? '✔ Som do computador' : '⚠ SEM som do computador (a chave "Compartilhar áudio do sistema" ficou desligada)');
-    notes.push(micA.length ? '✔ Microfone' : ($('oMic').checked ? '⚠ Sem microfone (não foi liberado)' : 'Microfone desligado nas opções'));
+    notes.push(micA.length ? '✔ Microfone: ' + (micA[0].label || 'padrão') : ($('oMic').checked ? '⚠ Sem microfone (não foi liberado)' : 'Microfone desligado nas opções'));
     $('readyInfo').innerHTML = '';
     notes.forEach(t => { const d = document.createElement('div'); d.textContent = t; d.className = t.startsWith('⚠') ? 'warn' : ''; $('readyInfo').appendChild(d); });
     const isScreen = surface === 'monitor';
@@ -265,6 +308,7 @@ function cancelPrep(text) {
 
 function begin() {
   if (!prep) return;
+  meterCtx?.resume().catch(() => {}); actx?.resume().catch(() => {});
   openMini();
   const { dest, sysA, micA, vid } = prep;
   const hasAudio = sysA.length + micA.length > 0;
