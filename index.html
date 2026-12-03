@@ -46,7 +46,7 @@ button:focus-visible,label:focus-within{outline:3px solid #fff;outline-offset:3p
 <body>
 <main>
   <h1>Gravador de Tela</h1>
-  <p class="sub">Grava a tela com áudio, transcreve tudo e salva sozinho na pasta Downloads.</p>
+  <p class="sub">Grava a tela com áudio, transcreve tudo e salva sozinho na pasta Downloads. <span id="ver" style="opacity:.6"></span></p>
   <button class="btn alt hide" id="install" style="margin:0 0 16px">Instalar como aplicativo no computador</button>
 
   <section class="card stage" id="stage">
@@ -105,6 +105,8 @@ button:focus-visible,label:focus-within{outline:3px solid #fff;outline-offset:3p
 <script>
 {
 const $ = id => document.getElementById(id);
+const APP_VERSION = '10';
+$('ver').textContent = '· versão ' + APP_VERSION + ' (MP4)';
 const opts = ['oMic', 'oTxt', 'oAud'];
 try { const s = JSON.parse(localStorage.getItem('gravadorOpts') || '{}'); opts.forEach(k => { if (k in s) $(k).checked = s[k]; }); } catch (e) {}
 opts.forEach(k => $(k).addEventListener('change', () => { try { localStorage.setItem('gravadorOpts', JSON.stringify(Object.fromEntries(opts.map(o => [o, $(o).checked])))); } catch (e) {} }));
@@ -480,6 +482,18 @@ $('install').addEventListener('click', async () => {
   try { await deferredInstall.userChoice; } catch (e) {}
   deferredInstall = null; $('install').classList.add('hide');
 });
+// Atualização automática: confere se há versão nova e recarrega sozinho (nunca durante uma gravação).
+async function checkUpdate() {
+  if (running || prep || pending || busy) return;
+  try {
+    const t = await fetch('index.html?v=' + Date.now(), { cache: 'no-store' }).then(r => r.text());
+    const m = t.match(/APP_VERSION = '(\d+)'/);
+    if (m && m[1] !== APP_VERSION) location.reload();
+  } catch (e) {}
+}
+setInterval(checkUpdate, 60000);
+window.addEventListener('focus', checkUpdate);
+setTimeout(checkUpdate, 3000);
 window.addEventListener('beforeunload', e => { if (running || pending || prep) { e.preventDefault(); e.returnValue = ''; } });
 $('go').addEventListener('click', prepare);
 $('begin').addEventListener('click', begin);
