@@ -18,7 +18,7 @@ h2{font-size:15px;color:var(--mute);font-weight:600;margin:0 0 8px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px 20px;margin-bottom:16px}
 .stage{text-align:center}
 .big{width:150px;height:150px;border-radius:50%;border:0;background:var(--red);color:#fff;font:600 20px "Segoe UI",sans-serif;cursor:pointer;box-shadow:0 0 0 10px rgba(255,59,78,.15);transition:transform .15s}
-.big:hover{transform:scale(1.04)}.big:disabled{opacity:.5;cursor:default;transform:none}
+.big:hover{transform:scale(1.04)}.big:disabled{opacity:.35;cursor:not-allowed;transform:none}
 button:focus-visible,label:focus-within{outline:3px solid #fff;outline-offset:3px}
 .timer{font:600 44px/1 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;margin:8px 0 4px}
 .status{color:var(--mute);font-size:15px;min-height:24px;margin:10px 0 0}
@@ -55,6 +55,7 @@ button:focus-visible,label:focus-within{outline:3px solid #fff;outline-offset:3p
     </div>
     <div id="ready" class="hide">
       <p class="status" id="readyInfo" style="margin:0 0 14px"></p>
+      <label id="winOk" class="hide" style="display:flex;gap:10px;justify-content:center;align-items:center;margin:0 0 14px;color:#ffd27a;cursor:pointer"><input type="checkbox" id="winOkBox" style="width:20px;height:20px"> Quero gravar só esta janela mesmo</label>
       <button class="big" id="begin" style="background:#22a861;box-shadow:0 0 0 10px rgba(34,168,97,.18)">Iniciar</button>
       <p class="status">A gravação só começa quando você clicar em <b>Iniciar</b>.</p>
       <div class="row"><button class="btn alt" id="again">Escolher a tela de novo</button><button class="btn stop" id="cancel">Cancelar</button></div>
@@ -192,6 +193,7 @@ function makeRec(stream, types, bits) {
 function cleanup() {
   [display, mic].forEach(s => s?.getTracks().forEach(t => t.stop()));
   try { actx?.close(); } catch (e) {}
+  actx = null;
 }
 
 let prep = null;
@@ -220,22 +222,32 @@ async function prepare() {
         ]);
       } catch (e) { mic = null; }
     }
-    actx = new AudioContext();
-    try { await actx.resume(); } catch (e) {}
-    const dest = actx.createMediaStreamDestination();
     const sysA = display.getAudioTracks(), micA = mic ? mic.getAudioTracks() : [];
-    if (sysA.length) actx.createMediaStreamSource(new MediaStream([sysA[0]])).connect(dest);
-    if (micA.length) actx.createMediaStreamSource(new MediaStream([micA[0]])).connect(dest);
+    let dest = null;
+    if (sysA.length && micA.length) {
+      // Mistura o som do computador com o microfone. O nó "keep" (volume zero) mantém o misturador
+      // trabalhando mesmo com a janela do app escondida atrás de outras.
+      actx = new AudioContext({ latencyHint: 'playback' });
+      dest = actx.createMediaStreamDestination();
+      const keep = actx.createGain(); keep.gain.value = 0; keep.connect(actx.destination);
+      for (const tr of [sysA[0], micA[0]]) { const src = actx.createMediaStreamSource(new MediaStream([tr])); src.connect(dest); src.connect(keep); }
+      actx.onstatechange = () => { if (actx && actx.state === 'suspended' && (running || prep)) actx.resume().catch(() => {}); };
+      try { await actx.resume(); } catch (e) {}
+    }
     const vid = display.getVideoTracks();
     const surface = vid[0].getSettings().displaySurface || '';
     prep = { dest, sysA, micA, vid };
     vid[0].addEventListener('ended', () => { if (running) stop(); else if (prep) cancelPrep('O compartilhamento foi encerrado.'); });
     const notes = [];
-    notes.push(surface === 'monitor' ? '✔ Tela inteira' : '⚠ Você escolheu ' + (surface === 'window' ? 'uma janela' : 'uma aba') + ': só ela será gravada');
+    notes.push(surface === 'monitor' ? '✔ Tela inteira: tudo o que aparecer na tela será gravado' : '⚠ Você escolheu ' + (surface === 'window' ? 'uma JANELA' : 'uma ABA') + ': as outras janelas NÃO vão aparecer. Clique em "Escolher a tela de novo" e use a aba "Tela inteira".');
     notes.push(sysA.length ? '✔ Som do computador' : '⚠ SEM som do computador (a chave "Compartilhar áudio do sistema" ficou desligada)');
     notes.push(micA.length ? '✔ Microfone' : ($('oMic').checked ? '⚠ Sem microfone (não foi liberado)' : 'Microfone desligado nas opções'));
     $('readyInfo').innerHTML = '';
     notes.forEach(t => { const d = document.createElement('div'); d.textContent = t; d.className = t.startsWith('⚠') ? 'warn' : ''; $('readyInfo').appendChild(d); });
+    const isScreen = surface === 'monitor';
+    $('winOkBox').checked = false;
+    $('winOk').classList.toggle('hide', isScreen);
+    $('begin').disabled = !isScreen;
     showOnly('ready');
     say('msg', 'Clique em Gravar, escolha Tela inteira e ligue "Compartilhar áudio do sistema".');
   } catch (e) {
@@ -256,9 +268,10 @@ function begin() {
   openMini();
   const { dest, sysA, micA, vid } = prep;
   const hasAudio = sysA.length + micA.length > 0;
+  const mainAudio = dest ? dest.stream.getAudioTracks()[0] : (sysA[0] || micA[0]);
   const vTypes = ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm', 'video/mp4'];
   const tries = [];
-  if (hasAudio) tries.push(['tela + áudio', [...vid, dest.stream.getAudioTracks()[0]]]);
+  if (hasAudio) tries.push([dest ? 'tela + som do computador + microfone' : (sysA.length ? 'tela + som do computador' : 'tela + microfone'), [...vid, mainAudio]]);
   if (sysA.length) tries.push(['tela + som do computador', [...vid, sysA[0]]]);
   if (micA.length) tries.push(['tela + microfone', [...vid, micA[0]]]);
   tries.push(['só a tela, sem áudio', [...vid]]);
@@ -269,7 +282,7 @@ function begin() {
   if (!recV) { closeMini(); cancelPrep(); say('msg', 'O Chrome recusou a gravação. Detalhes: ' + recErrors.slice(0, 4).join(' | ') + '. Mande um print para o Claude.', 'err'); return; }
   recV.ondataavailable = e => e.data.size && chunksV.push(e.data);
   if (hasAudio && ($('oTxt').checked || $('oAud').checked)) {
-    for (const tr of [dest.stream.getAudioTracks()[0], sysA[0], micA[0]].filter(Boolean)) {
+    for (const tr of [mainAudio, sysA[0], micA[0]].filter(Boolean)) {
       try { recA = makeRec(new MediaStream([tr]), ['audio/webm;codecs=opus', 'audio/webm']); recA.ondataavailable = e => e.data.size && chunksA.push(e.data); break; } catch (e) {}
     }
   }
@@ -423,6 +436,7 @@ $('install').addEventListener('click', async () => {
 window.addEventListener('beforeunload', e => { if (running || pending || prep) { e.preventDefault(); e.returnValue = ''; } });
 $('go').addEventListener('click', prepare);
 $('begin').addEventListener('click', begin);
+$('winOkBox').addEventListener('change', () => { $('begin').disabled = !$('winOkBox').checked; });
 $('again').addEventListener('click', prepare);
 $('cancel').addEventListener('click', () => cancelPrep());
 $('pause').addEventListener('click', togglePause);
