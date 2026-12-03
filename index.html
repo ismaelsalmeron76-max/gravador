@@ -313,7 +313,8 @@ function begin() {
   const { dest, sysA, micA, vid } = prep;
   const hasAudio = sysA.length + micA.length > 0;
   const mainAudio = dest ? dest.stream.getAudioTracks()[0] : (sysA[0] || micA[0]);
-  const vTypes = ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm', 'video/mp4'];
+  // MP4 (H.264 + AAC) primeiro: é o formato que o Reprodutor Multimídia do Windows toca. WebM só como reserva.
+  const vTypes = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a', 'video/mp4;codecs=avc1,opus', 'video/mp4', 'video/webm;codecs=vp8,opus', 'video/webm'];
   const tries = [];
   if (hasAudio) tries.push([dest ? 'tela + som do computador + microfone' : (sysA.length ? 'tela + som do computador' : 'tela + microfone'), [...vid, mainAudio]]);
   if (sysA.length) tries.push(['tela + som do computador', [...vid, sysA[0]]]);
