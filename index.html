@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gravador de Tela</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#0f1c2b">
+<style>
+:root{--bg:#0f1c2b;--card:#16283c;--ink:#eef3f8;--mute:#9fb2c6;--red:#ff3b4e;--amber:#ffb020;--green:#3ecf8e;--line:#26405b}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,sans-serif;display:flex;justify-content:center;padding:28px 16px}
+main{width:100%;max-width:560px}
+h1{font-size:22px;margin:0 0 4px;font-weight:600}
+h2{font-size:15px;color:var(--mute);font-weight:600;margin:0 0 8px}
+.sub{color:var(--mute);margin:0 0 20px;font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px 20px;margin-bottom:16px}
+.stage{text-align:center}
+.big{width:150px;height:150px;border-radius:50%;border:0;background:var(--red);color:#fff;font:600 20px "Segoe UI",sans-serif;cursor:pointer;box-shadow:0 0 0 10px rgba(255,59,78,.15);transition:transform .15s}
+.big:hover{transform:scale(1.04)}.big:disabled{opacity:.5;cursor:default;transform:none}
+button:focus-visible,label:focus-within{outline:3px solid #fff;outline-offset:3px}
+.timer{font:600 44px/1 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;margin:8px 0 4px}
+.status{color:var(--mute);font-size:15px;min-height:24px;margin:10px 0 0}
+.dot{display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--red);margin-right:8px;animation:pulse 1.2s infinite}
+.paused .dot{background:var(--amber);animation:none}
+@keyframes pulse{50%{opacity:.25}}
+@media(prefers-reduced-motion:reduce){.dot{animation:none}}
+.row{display:flex;gap:12px;justify-content:center;margin-top:18px;flex-wrap:wrap}
+.btn{min-height:50px;padding:0 24px;border-radius:14px;border:0;font:600 16px "Segoe UI",sans-serif;cursor:pointer}
+.pause{background:var(--amber);color:#2a1a00}.stop{background:#fff;color:#10243a}.alt{background:#2b4a6b;color:#fff}
+.hide{display:none!important}
+.opts label{display:flex;gap:12px;align-items:center;padding:7px 0;cursor:pointer;font-size:15px}
+.opts input{width:20px;height:20px;accent-color:var(--red);flex:none}
+.hint{color:var(--mute);font-size:13px;margin:6px 0 0}
+.err{color:#ffb3ba}.warn{color:#ffd27a}
+.bar{height:10px;background:#0b1622;border-radius:6px;overflow:hidden;margin:10px 0 6px}
+.bar i{display:block;height:100%;width:0;background:var(--green);transition:width .3s}
+.item{background:#122234;border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-top:8px;font-size:14px;overflow-wrap:anywhere}
+.item b{display:block;font-size:15px}
+.file{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.file input{font-size:14px;color:var(--mute)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Gravador de Tela</h1>
+  <p class="sub">Grava a tela com áudio, transcreve tudo e salva sozinho na pasta Downloads.</p>
+
+  <section class="card stage" id="stage">
+    <div id="idle">
+      <button class="big" id="go">Gravar</button>
+      <p class="status" id="msg">Clique, escolha <b>Tela inteira</b> e ligue <b>Compartilhar áudio do sistema</b>.</p>
+    </div>
+    <div id="rec" class="hide">
+      <div class="status"><span class="dot"></span><span id="state">Gravando</span></div>
+      <div class="timer" id="time">00:00</div>
+      <div class="row">
+        <button class="btn pause" id="pause">Pausar</button>
+        <button class="btn stop" id="stop">Terminar e salvar</button>
+      </div>
+      <button class="btn alt hide" id="miniBtn" style="margin-top:14px">Abrir controles flutuantes</button>
+      <p class="status" id="recMsg"></p>
+    </div>
+  </section>
+
+  <section class="card hide" id="work">
+    <h2 id="workTitle">Transcrevendo</h2>
+    <div class="bar"><i id="workBar"></i></div>
+    <p class="hint" id="workMsg">Preparando…</p>
+    <div class="row" style="justify-content:flex-start">
+      <button class="btn alt hide" id="saveNow">Salvar o vídeo agora, sem esperar</button>
+    </div>
+  </section>
+
+  <section class="card opts">
+    <label><input type="checkbox" id="oMic" checked> Gravar também o meu microfone</label>
+    <label><input type="checkbox" id="oTxt" checked> Transcrever tudo (minha voz e o som do computador) e dar nome pelo assunto</label>
+    <label><input type="checkbox" id="oAud"> Salvar também um arquivo só de áudio</label>
+    <p class="hint">Durante a gravação abre uma janelinha flutuante com o tempo e os botões Pausar e Parar. A transcrição é feita aqui mesmo, no seu computador, de graça (Whisper). Na primeira vez ele baixa o transcritor (~80 MB); depois fica guardado.</p>
+  </section>
+
+  <section class="card">
+    <h2>Transcrever um vídeo ou áudio que já existe</h2>
+    <div class="file"><input type="file" id="pick" accept="video/*,audio/*"></div>
+    <p class="hint">Escolha o arquivo: o texto sai em Downloads com o mesmo nome + "_transcricao.txt".</p>
+  </section>
+
+  <section class="card hide" id="saved"><h2>Salvos agora em Downloads</h2><div id="list"></div></section>
+</main>
+
+<script src="fix-webm-duration.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const opts = ['oMic', 'oTxt', 'oAud'];
+try { const s = JSON.parse(localStorage.getItem('gravadorOpts') || '{}'); opts.forEach(k => { if (k in s) $(k).checked = s[k]; }); } catch (e) {}
+opts.forEach(k => $(k).addEventListener('change', () => { try { localStorage.setItem('gravadorOpts', JSON.stringify(Object.fromEntries(opts.map(o => [o, $(o).checked])))); } catch (e) {} }));
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+
+let display, mic, actx, recV, recA, chunksV = [], chunksA = [], timerId, elapsed = 0, lastTick = 0;
+let paused = false, running = false, busy = false, startedAt, pip = null, recErrors = [], pending = null;
+
+const STOP = new Set(('a o e é as os um uma uns umas de da do das dos em no na nos nas num numa por pra pras pro pros para com sem sob sobre que se mas ou nem como quando onde porque então também já não sim isso isto esse essa esses essas este esta estes estas aquele aquela aqui ali lá aí eu tu ele ela nós vós eles elas você vocês me te lhe mim meu minha meus minhas seu sua seus suas nosso nossa dele dela deles delas ao aos à às pelo pela pelos pelas mais menos muito muita muitos muitas pouco tudo todo toda todos todas nada algo alguma algum cada outro outra outros outras mesmo mesma ser sou era foi são estar estou está estava estão ter tenho tem tinha têm temos vai vou vamos ir fazer faz feito fazendo pode posso poder podemos precisa preciso dizer disse diz falar falo fala ver vejo vê agora hoje ainda bem bom boa tipo né ok okay assim entendeu certo coisa coisas gente vez vezes depois antes qual quais quem quanto quanta ah eh hum daí cá aqui então porque obrigado obrigada pessoal tá tô vai vou aqui gente sabe acho achei vamos olha olhar'.split(' ')));
+const pad = n => String(n).padStart(2, '0');
+const clock = ms => { const s = Math.floor(ms / 1000), h = Math.floor(s / 3600); return (h ? h + ':' : '') + pad(Math.floor(s / 60) % 60) + ':' + pad(s % 60); };
+const plain = t => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const STOP_PLAIN = new Set([...STOP].map(plain));
+const say = (el, text, cls) => { $(el).textContent = text; $(el).className = 'status' + (cls ? ' ' + cls : ''); };
+
+function stamp(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + '_' + pad(d.getHours()) + 'h' + pad(d.getMinutes()); }
+function keywords(text) {
+  const count = {};
+  (plain(text).match(/[a-z0-9]+/g) || []).forEach(w => { if (w.length >= 4 && !STOP_PLAIN.has(w) && !/^\d+$/.test(w)) count[w] = (count[w] || 0) + 1; });
+  return Object.entries(count).sort((a, b) => b[1] - a[1]).slice(0, 4).map(e => e[0]);
+}
+function save(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 120000);
+}
+function addSaved(title, files) {
+  const it = document.createElement('div'); it.className = 'item';
+  const b = document.createElement('b'); b.textContent = title;
+  it.appendChild(b); it.appendChild(document.createTextNode(files.join('  ·  ')));
+  $('list').prepend(it); $('saved').classList.remove('hide');
+}
+
+/* ---------- janelinha flutuante ---------- */
+const MINI_CSS = `body{margin:0;background:#0f1c2b;color:#eef3f8;font:15px "Segoe UI",system-ui,sans-serif;display:flex;flex-direction:column;justify-content:center;height:100vh;padding:10px 14px;box-sizing:border-box;gap:8px}
+.top{display:flex;align-items:center;gap:10px}.dot{width:14px;height:14px;border-radius:50%;background:#ff3b4e;animation:p 1.2s infinite;flex:none}
+.paused .dot{background:#ffb020;animation:none}.wait .dot{background:#9fb2c6;animation:none}@keyframes p{50%{opacity:.25}}
+.t{font:600 30px/1 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}.s{color:#9fb2c6;font-size:13px}
+.r{display:flex;gap:8px}button{flex:1;min-height:40px;border:0;border-radius:10px;font:600 15px "Segoe UI",sans-serif;cursor:pointer}
+.pa{background:#ffb020;color:#2a1a00}.st{background:#fff;color:#10243a}button:disabled{opacity:.4;cursor:default}`;
+async function openMini() {
+  if (!window.documentPictureInPicture || pip) return;
+  try {
+    pip = await documentPictureInPicture.requestWindow({ width: 300, height: 140 });
+    const d = pip.document, st = d.createElement('style');
+    st.textContent = MINI_CSS; d.head.appendChild(st); d.title = 'Gravador'; d.body.className = 'wait';
+    d.body.innerHTML = '<div class="top"><span class="dot"></span><span class="t" id="mt">00:00</span></div><div class="s" id="ms">Escolha a tela na janela do Chrome…</div><div class="r"><button class="pa" id="mp" disabled>Pausar</button><button class="st" id="mx" disabled>Parar e salvar</button></div>';
+    d.getElementById('mp').addEventListener('click', togglePause);
+    d.getElementById('mx').addEventListener('click', stop);
+    pip.addEventListener('pagehide', () => { pip = null; if (running) $('miniBtn').classList.remove('hide'); });
+    $('miniBtn').classList.add('hide');
+    updateMini();
+  } catch (e) { pip = null; }
+}
+function updateMini() {
+  if (!pip) return;
+  const d = pip.document, g = id => d.getElementById(id);
+  if (!g('mt')) return;
+  g('mt').textContent = clock(elapsed);
+  d.body.className = running ? (paused ? 'paused' : '') : 'wait';
+  if (running) g('ms').textContent = $('state').textContent;
+  g('mp').disabled = g('mx').disabled = !running;
+  g('mp').textContent = paused ? 'Continuar' : 'Pausar';
+}
+function closeMini() { try { pip?.close(); } catch (e) {} pip = null; $('miniBtn').classList.add('hide'); }
+
+/* ---------- gravação ---------- */
+function tick() {
+  const now = Date.now();
+  if (!paused) elapsed += now - lastTick;
+  lastTick = now;
+  $('time').textContent = clock(elapsed);
+  if (running) document.title = (paused ? '⏸ ' : '🔴 ') + clock(elapsed) + ' · Gravador';
+  updateMini();
+}
+function makeRec(stream, types, bits) {
+  for (const t of [...types, '']) {
+    try {
+      if (t && !MediaRecorder.isTypeSupported(t)) continue;
+      const o = t ? { mimeType: t } : {};
+      if (t && bits) o.videoBitsPerSecond = bits;
+      const r = new MediaRecorder(stream, o);
+      r.start(1000);
+      return r;
+    } catch (e) { recErrors.push((t || 'padrão') + ' → ' + e.name + ': ' + e.message); }
+  }
+  throw new Error('nenhum formato funcionou');
+}
+function cleanup() {
+  [display, mic].forEach(s => s?.getTracks().forEach(t => t.stop()));
+  try { actx?.close(); } catch (e) {}
+}
+
+async function start() {
+  if (!navigator.mediaDevices?.getDisplayMedia || !window.MediaRecorder) { say('msg', 'Este navegador não grava a tela. Use o Google Chrome.', 'err'); return; }
+  $('go').disabled = true;
+  say('msg', 'Escolha Tela inteira, ligue "Compartilhar áudio do sistema" e clique em Compartilhar.');
+  try {
+    try {
+      const dispP = navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30, displaySurface: 'monitor' }, audio: { echoCancellation: false, noiseSuppression: false }, systemAudio: 'include', selfBrowserSurface: 'exclude' });
+      openMini();
+      display = await dispP;
+    } catch (e) {
+      closeMini();
+      say('msg', e.name === 'NotAllowedError' ? 'Gravação cancelada. Clique em Gravar para tentar de novo.' : 'O Chrome não abriu a escolha de tela (' + e.name + ': ' + e.message + ').', e.name === 'NotAllowedError' ? '' : 'err');
+      return;
+    }
+    mic = null;
+    if ($('oMic').checked) {
+      say('msg', 'Se o Chrome perguntar, clique em "Permitir" para o microfone.');
+      try {
+        mic = await Promise.race([
+          navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('tempo esgotado')), 20000))
+        ]);
+      } catch (e) { mic = null; }
+    }
+    actx = new AudioContext();
+    try { await actx.resume(); } catch (e) {}
+    const dest = actx.createMediaStreamDestination();
+    const sysA = display.getAudioTracks(), micA = mic ? mic.getAudioTracks() : [];
+    if (sysA.length) actx.createMediaStreamSource(new MediaStream([sysA[0]])).connect(dest);
+    if (micA.length) actx.createMediaStreamSource(new MediaStream([micA[0]])).connect(dest);
+    const hasAudio = sysA.length + micA.length > 0;
+    const vid = display.getVideoTracks();
+    const vTypes = ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm', 'video/mp4'];
+    const tries = [];
+    if (hasAudio) tries.push(['tela + áudio', [...vid, dest.stream.getAudioTracks()[0]]]);
+    if (sysA.length) tries.push(['tela + som do computador', [...vid, sysA[0]]]);
+    if (micA.length) tries.push(['tela + microfone', [...vid, micA[0]]]);
+    tries.push(['só a tela, sem áudio', [...vid]]);
+    chunksV = []; chunksA = []; recA = null; recV = null; recErrors = []; let mode = '';
+    for (const [label, tr] of tries) {
+      try { recV = makeRec(new MediaStream(tr), vTypes, 2500000); mode = label; break; } catch (e) {}
+    }
+    if (!recV) throw new Error('o Chrome recusou a gravação. Detalhes: ' + recErrors.slice(0, 4).join(' | '));
+    recV.ondataavailable = e => e.data.size && chunksV.push(e.data);
+    if (hasAudio && ($('oTxt').checked || $('oAud').checked)) {
+      const aTries = [dest.stream.getAudioTracks()[0], sysA[0], micA[0]].filter(Boolean);
+      for (const tr of aTries) {
+        try { recA = makeRec(new MediaStream([tr]), ['audio/webm;codecs=opus', 'audio/webm']); recA.ondataavailable = e => e.data.size && chunksA.push(e.data); break; } catch (e) {}
+      }
+    }
+    vid[0].addEventListener('ended', () => running && stop());
+    running = true; paused = false; elapsed = 0; lastTick = Date.now(); startedAt = new Date();
+    timerId = setInterval(tick, 250); tick();
+    $('idle').classList.add('hide'); $('rec').classList.remove('hide'); $('stage').classList.remove('paused');
+    $('state').textContent = 'Gravando · ' + mode;
+    say('recMsg', sysA.length ? '' : 'Atenção: SEM som do computador (a chave "Compartilhar áudio do sistema" ficou desligada).', sysA.length ? '' : 'warn');
+    $('pause').textContent = 'Pausar';
+    updateMini();
+    setTimeout(() => { if (running && !pip && window.documentPictureInPicture) $('miniBtn').classList.remove('hide'); }, 1500);
+  } catch (e) {
+    running = false; cleanup(); closeMini();
+    say('msg', 'Não consegui iniciar: ' + (e.message || e) + '. Mande um print desta tela para o Claude.', 'err');
+  } finally {
+    $('go').disabled = false;
+  }
+}
+
+function togglePause() {
+  if (!running) return;
+  paused = !paused;
+  if (paused) { recV.pause(); recA?.pause(); $('state').textContent = 'Pausado'; $('pause').textContent = 'Continuar'; $('stage').classList.add('paused'); }
+  else { recV.resume(); recA?.resume(); lastTick = Date.now(); $('state').textContent = 'Gravando'; $('pause').textContent = 'Pausar'; $('stage').classList.remove('paused'); }
+  tick();
+}
+function waitStop(r) { return new Promise(res => { if (!r || r.state === 'inactive') return res(); r.addEventListener('stop', res, { once: true }); r.stop(); }); }
+
+async function stop() {
+  if (!running) return;
+  running = false; clearInterval(timerId); tick(); closeMini(); document.title = 'Gravador de Tela';
+  await Promise.all([waitStop(recV), waitStop(recA)]);
+  cleanup();
+  $('rec').classList.add('hide'); $('idle').classList.remove('hide');
+  const dur = elapsed, base = 'Gravacao_' + stamp(startedAt);
+  const vExt = (recV.mimeType || '').includes('mp4') ? 'mp4' : 'webm';
+  let vBlob = new Blob(chunksV, { type: recV.mimeType || 'video/webm' });
+  if (vExt === 'webm') { try { vBlob = await ysFixWebmDuration(vBlob, dur, { logger: false }); } catch (e) {} }
+  let aBlob = null;
+  if (recA && chunksA.length) {
+    aBlob = new Blob(chunksA, { type: recA.mimeType || 'audio/webm' });
+    try { aBlob = await ysFixWebmDuration(aBlob, dur, { logger: false }); } catch (e) {}
+  }
+  const job = { base, dur, vBlob, vExt, aBlob, saved: false, when: startedAt };
+  if ($('oTxt').checked && aBlob) {
+    pending = job;
+    say('msg', 'Gravação terminada. Transcrevendo para dar o nome pelo assunto…');
+    transcribeJob(job);
+  } else {
+    finishJob(job, null);
+    say('msg', 'Salvo em Downloads. Clique em Gravar para uma nova gravação.');
+  }
+}
+
+function finishJob(job, result) {
+  const kw = result ? keywords(result.segs.map(s => s.text).join(' ')) : [];
+  const name = kw.length ? job.base + '_' + kw.join('-') : job.base;
+  const files = [];
+  if (!job.saved) { save(job.vBlob, name + '.' + job.vExt); files.push(name + '.' + job.vExt); job.saved = name; }
+  const vName = typeof job.saved === 'string' ? job.saved : name;
+  if ($('oAud').checked && job.aBlob) { setTimeout(() => save(job.aBlob, vName + '_audio.webm'), 500); files.push(vName + '_audio.webm'); }
+  if (result) {
+    const txt = 'Gravação: ' + vName + '\nData: ' + job.when.toLocaleString('pt-BR') + '\nDuração: ' + clock(job.dur) +
+      '\nAssunto (palavras mais faladas): ' + (kw.join(', ') || '—') +
+      '\n\n--- Transcrição (minha voz e o som do computador) ---\n' +
+      (result.segs.length ? result.segs.map(s => '[' + clock(s.t * 1000) + '] ' + s.text).join('\n') : '(nenhuma fala reconhecida)') +
+      (result.error ? '\n\n(A transcrição parou antes do fim: ' + result.error + ')' : '') + '\n';
+    setTimeout(() => save(new Blob([txt], { type: 'text/plain;charset=utf-8' }), vName + '_transcricao.txt'), 1000);
+    files.push(vName + '_transcricao.txt');
+  }
+  addSaved(vName + '  (' + clock(job.dur) + ')', files);
+}
+
+/* ---------- transcrição (Whisper no próprio computador) ---------- */
+let worker = null;
+async function toMono16k(blob) {
+  const buf = await blob.arrayBuffer();
+  const ctx = new AudioContext({ sampleRate: 16000 });
+  try {
+    const ab = await ctx.decodeAudioData(buf);
+    if (ab.numberOfChannels === 1) return ab.getChannelData(0);
+    const a = ab.getChannelData(0), b = ab.getChannelData(1), out = new Float32Array(a.length);
+    for (let i = 0; i < a.length; i++) out[i] = (a[i] + b[i]) / 2;
+    return out;
+  } finally { ctx.close(); }
+}
+function runWhisper(audio, onProgress) {
+  return new Promise((resolve) => {
+    if (!worker) worker = new Worker('whisper-worker.js', { type: 'module' });
+    const segs = [];
+    worker.onmessage = e => {
+      const m = e.data;
+      if (m.type === 'load') onProgress('Baixando o transcritor (só na primeira vez)…', Math.min(99, m.progress || 0) * 0.3);
+      else if (m.type === 'ready') onProgress('Transcrevendo…', 30);
+      else if (m.type === 'chunk') { segs.push(...m.segs); onProgress('Transcrevendo… ' + Math.round((m.i + 1) / m.n * 100) + '%', 30 + 70 * (m.i + 1) / m.n); }
+      else if (m.type === 'done') resolve({ segs });
+      else if (m.type === 'error') { worker.terminate(); worker = null; resolve({ segs, error: m.message }); }
+    };
+    worker.onerror = e => { worker.terminate(); worker = null; resolve({ segs, error: e.message || 'falha ao carregar o transcritor' }); };
+    worker.postMessage({ audio }, [audio.buffer]);
+  });
+}
+function showWork(title, canSaveNow) {
+  busy = true;
+  $('work').classList.remove('hide'); $('workTitle').textContent = title;
+  $('workBar').style.width = '2%'; $('workMsg').textContent = 'Preparando o áudio…';
+  $('saveNow').classList.toggle('hide', !canSaveNow);
+}
+function progress(msg, pct) { $('workMsg').textContent = msg; $('workBar').style.width = Math.max(2, pct) + '%'; }
+function hideWork() { busy = false; $('work').classList.add('hide'); }
+
+async function transcribeJob(job) {
+  showWork('Transcrevendo a gravação (' + clock(job.dur) + ')', true);
+  let result;
+  try {
+    const audio = await toMono16k(job.aBlob);
+    result = await runWhisper(audio, progress);
+  } catch (e) { result = { segs: [], error: e.message || String(e) }; }
+  finishJob(job, result);
+  pending = null; hideWork();
+  say('msg', result.error ? 'Salvo em Downloads, mas a transcrição falhou: ' + result.error : 'Salvo em Downloads com a transcrição. Clique em Gravar para uma nova gravação.', result.error ? 'err' : '');
+}
+$('saveNow').addEventListener('click', () => {
+  if (!pending || pending.saved) return;
+  save(pending.vBlob, pending.base + '.' + pending.vExt); pending.saved = pending.base;
+  $('saveNow').classList.add('hide');
+  progress($('workMsg').textContent + ' (vídeo já salvo; o texto vem a seguir)', parseFloat($('workBar').style.width));
+});
+
+$('pick').addEventListener('change', async () => {
+  const f = $('pick').files[0]; if (!f) return;
+  if (busy) { alertBox('Espere a transcrição atual terminar.'); return; }
+  showWork('Transcrevendo ' + f.name, false);
+  let result;
+  try { result = await runWhisper(await toMono16k(f), progress); }
+  catch (e) { result = { segs: [], error: 'não consegui ler o áudio deste arquivo (' + (e.message || e) + ')' }; }
+  const name = f.name.replace(/\.[^.]+$/, '') + '_transcricao.txt';
+  const txt = 'Arquivo: ' + f.name + '\nAssunto (palavras mais faladas): ' + (keywords(result.segs.map(s => s.text).join(' ')).join(', ') || '—') +
+    '\n\n--- Transcrição ---\n' + (result.segs.length ? result.segs.map(s => '[' + clock(s.t * 1000) + '] ' + s.text).join('\n') : '(nenhuma fala reconhecida)') +
+    (result.error ? '\n\n(Erro: ' + result.error + ')' : '') + '\n';
+  save(new Blob([txt], { type: 'text/plain;charset=utf-8' }), name);
+  addSaved('Transcrição de ' + f.name, [name]);
+  hideWork(); $('pick').value = '';
+});
+function alertBox(t) { say('msg', t, 'warn'); }
+
+window.addEventListener('beforeunload', e => { if (running || pending) { e.preventDefault(); e.returnValue = ''; } });
+$('go').addEventListener('click', start);
+$('pause').addEventListener('click', togglePause);
+$('stop').addEventListener('click', stop);
+$('miniBtn').addEventListener('click', async () => { await openMini(); updateMini(); });
+}
+</script>
+</body>
+</html>
