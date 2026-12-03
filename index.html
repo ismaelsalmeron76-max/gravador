@@ -46,6 +46,7 @@ button:focus-visible,label:focus-within{outline:3px solid #fff;outline-offset:3p
 <main>
   <h1>Gravador de Tela</h1>
   <p class="sub">Grava a tela com áudio, transcreve tudo e salva sozinho na pasta Downloads.</p>
+  <button class="btn alt hide" id="install" style="margin:0 0 16px">Instalar como aplicativo no computador</button>
 
   <section class="card stage" id="stage">
     <div id="idle">
@@ -381,6 +382,15 @@ $('pick').addEventListener('change', async () => {
 });
 function alertBox(t) { say('msg', t, 'warn'); }
 
+let deferredInstall = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; $('install').classList.remove('hide'); });
+window.addEventListener('appinstalled', () => { $('install').classList.add('hide'); deferredInstall = null; });
+$('install').addEventListener('click', async () => {
+  if (!deferredInstall) return;
+  deferredInstall.prompt();
+  try { await deferredInstall.userChoice; } catch (e) {}
+  deferredInstall = null; $('install').classList.add('hide');
+});
 window.addEventListener('beforeunload', e => { if (running || pending) { e.preventDefault(); e.returnValue = ''; } });
 $('go').addEventListener('click', start);
 $('pause').addEventListener('click', togglePause);
